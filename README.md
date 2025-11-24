@@ -6,7 +6,6 @@ A vertical platformer game where you guide "The Doodler" upward across an endles
 ## Features
 
 ### Core Gameplay
-- **Continuous vertical scrolling** as you climb higher
 - **Physics-based movement** with gravity and jumping mechanics
 - **Left-right movement** with screen wrap-around
 - **Scoring system** based on how high you climb
@@ -92,13 +91,22 @@ A vertical platformer game where you guide "The Doodler" upward across an endles
 
 4. **Gameplay** - Once in game, use arrow keys or WASD to move left and right
 
-## Optional Sound Effects
+## Sound Effects
 
-To add sound effects, create a `sounds/` folder in the same directory as the game and add these sound files:
 - `jump.wav` - Jump sound
+      - small jump for videogames by simoneyoh3998 -- https://freesound.org/s/500675/ -- License: Creative Commons 0
 - `spring.wav` - Spring power-up sound
+      - MGF_BB_HIT_25.wav by MGFaudio -- https://freesound.org/s/634374/ -- License: Attribution 4.0
 - `jetpack.wav` - Jetpack power-up sound
+      - Jetpack Loop by jacksonacademyashmore -- https://freesound.org/s/402816/ -- License: Creative Commons 0
 - `break.wav` - Breaking platform sound
+      - Crunch by JoMungus -- https://freesound.org/s/717619/ -- License: Creative Commons 0
+- `bgm.wav` - Background music
+      - Retro arcade music #3 by BloodPixelHero -- https://freesound.org/s/607942/ -- License: Attribution 4.0
+
+
+
+
 
 The game will run without sound files, but they enhance the experience!
 
@@ -123,11 +131,9 @@ This game demonstrates several key programming concepts:
 - **Physics simulation** with gravity, velocity, and collision response
 - **Procedural generation** for endless platform creation
 - **Event handling** for user input and game state management
-- **Camera systems** for smooth vertical scrolling
 
 ## Project Goals Achieved
 
-✅ Continuous vertical scrolling  
 ✅ Basic jumping and gravity physics  
 ✅ Left-right movement with screen wrap  
 ✅ Scoring system tracking height climbed  
