@@ -1,0 +1,27 @@
+"""
+Doodle Jump Game Launcher
+Capstone Project Phase 2
+
+This script launches the main Doodle Jump game.
+"""
+
+import subprocess
+import sys
+import os
+
+def main():
+    """Launch the Doodle Jump game"""
+    game_file = os.path.join(os.path.dirname(__file__), "doodle_jump.py")
+    
+    if os.path.exists(game_file):
+        try:
+            subprocess.run([sys.executable, game_file])
+        except KeyboardInterrupt:
+            print("\nGame closed by user.")
+        except Exception as e:
+            print(f"Error launching game: {e}")
+    else:
+        print(f"Game file not found: {game_file}")
+
+if __name__ == "__main__":
+    main()

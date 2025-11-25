@@ -1,0 +1,75 @@
+{
+  "master_volume": 0.0,
+  "sfx_volume": 0.5666666666666667,
+  "music_volume": 0.49166666666666664,
+  "music_enabled": false,
+  "particles_enabled": false,
+  "colorblind_mode": false,
+  "tutorial_enabled": true,
+  "tutorial_completed": true,
+  "scroll_smooth": false,
+  "scroll_speed": 0.15,
+  "scroll_threshold": 200,
+  "key_bindings": {
+    "move_left": [
+      1073741904,
+      97
+    ],
+    "move_right": [
+      1073741903,
+      100
+    ],
+    "pause": [
+      112,
+      1073741896
+    ],
+    "restart": [
+      32
+    ],
+    "quick_restart": [
+      114
+    ],
+    "screenshot": [
+      1073741893
+    ],
+    "menu_up": [
+      1073741906
+    ],
+    "menu_down": [
+      1073741905
+    ],
+    "menu_select": [
+      13,
+      32
+    ],
+    "menu_back": [
+      27
+    ],
+    "fullscreen": [
+      1073741892
+    ]
+  },
+  "max_particles": 500,
+  "particle_pool_size": 200,
+  "performance_mode": true,
+  "background_color_r": 78,
+  "background_color_g": 87,
+  "background_color_b": 93,
+  "doodler_color_r": 17,
+  "doodler_color_g": 110,
+  "doodler_color_b": 255,
+  "immediate_death": true,
+  "safety_net_enabled": true,
+  "menu_text_color_r": 0,
+  "menu_text_color_g": 0,
+  "menu_text_color_b": 0,
+  "ui_text_color_r": 0,
+  "ui_text_color_g": 0,
+  "ui_text_color_b": 0,
+  "score_text_color_r": 255,
+  "score_text_color_g": 255,
+  "score_text_color_b": 255,
+  "menu_text_color": "black",
+  "ui_text_color": "black",
+  "score_text_color": "white"
+}

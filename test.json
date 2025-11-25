@@ -1,0 +1,98 @@
+{
+    "accessibility": {
+        "audio_cues_enabled": true,
+        "color_blind_friendly": false,
+        "high_contrast": false,
+        "large_fonts": false,
+        "reduced_motion": false,
+        "screen_reader_support": false,
+        "subtitle_mode": false
+    },
+    "audio": {
+        "audio_buffer_size": 1024,
+        "audio_quality": "high",
+        "master_volume": 0.7,
+        "music_enabled": true,
+        "music_volume": 0.6,
+        "sfx_volume": 0.8
+    },
+    "config_version": 1,
+    "controls": {
+        "joystick_deadzone": 0.1,
+        "joystick_enabled": true,
+        "key_bindings": {
+            "fullscreen": [
+                1073741892
+            ],
+            "menu_back": [
+                27
+            ],
+            "menu_down": [
+                1073741905
+            ],
+            "menu_select": [
+                13,
+                32
+            ],
+            "menu_up": [
+                1073741906
+            ],
+            "move_left": [
+                1073741904,
+                97
+            ],
+            "move_right": [
+                1073741903,
+                100
+            ],
+            "pause": [
+                112,
+                1073741896
+            ],
+            "quick_restart": [
+                114
+            ],
+            "restart": [
+                32
+            ],
+            "screenshot": [
+                1073741893
+            ]
+        },
+        "mouse_sensitivity": 1.0
+    },
+    "developer": {
+        "collision_visualization": false,
+        "debug_mode": false,
+        "frame_time_graph": false,
+        "log_level": "info",
+        "memory_usage_display": false,
+        "performance_monitoring": false,
+        "spatial_grid_visualization": false
+    },
+    "gameplay": {
+        "auto_save": true,
+        "auto_save_interval": 30,
+        "difficulty": "medium",
+        "platform_generation_seed": null,
+        "show_debug_info": false,
+        "show_fps": false,
+        "tutorial_completed": false,
+        "tutorial_enabled": true,
+        "typing_mode_default_difficulty": "medium"
+    },
+    "graphics": {
+        "brightness": 1.0,
+        "colorblind_mode": false,
+        "contrast": 1.0,
+        "fps_limit": 60,
+        "fullscreen": false,
+        "particle_density": "medium",
+        "particles_enabled": true,
+        "screen_height": 600,
+        "screen_width": 800,
+        "ui_scale": 1.0,
+        "vsync": true
+    },
+    "version": "1.0.0"
+}
