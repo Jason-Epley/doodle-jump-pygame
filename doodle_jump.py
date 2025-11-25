@@ -1,71 +1,145 @@
 """
 Doodle Jump - Pygame Implementation
-Capstone Project Phase 2
-
-A vertical platformer where the player guides "The Doodler" upward across
-an endless series of platforms without falling.
-
-Features:
-- Platform variations (static, moving, breakable)
-- Power-ups (springs, jetpacks)
-- Numerous performance optimizations, pooling, and advanced collision systems
 """
 
+# Imports
 import pygame
-import sys
-import os
-import math
-import random
 import time
-import json
+import random
+import math
+# Imports
 from enum import Enum
 from collections import deque
-from constants import SCREEN_WIDTH, SCREEN_HEIGHT, GRAVITY, JUMP_POWER, DOODLER_SPEED
+# Only import available constants
+from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 
-# Basic color constants (subset) needed before color manager initialization
-WHITE = (255, 255, 255)
+# Define missing constants here
+# Timing and color constants
+FPS = 60
+GREEN = (0, 255, 0)
 BLACK = (0, 0, 0)
+# Physics constants
+JUMP_POWER = -25
+GRAVITY = 0.3
+DOODLER_SPEED = 6
+# Color constants
 BROWN = (139, 69, 19)
-GREEN = (34, 177, 76)
-BLUE = (0, 120, 200)
-RED = (200, 0, 0)
-ORANGE = (255, 140, 0)
+BLUE = (0, 0, 255)
+RED = (255, 0, 0)
+ORANGE = (255, 165, 0)
 LIGHT_BLUE = (173, 216, 230)
 PURPLE = (128, 0, 128)
-PINK = (255, 105, 180)
-YELLOW = (255, 215, 0)
+WHITE = (255, 255, 255)
+PINK = (255, 192, 203)
 GRAY = (128, 128, 128)
-DARK_GREEN = (0, 100, 0)
-FPS = 60
+YELLOW = (255, 255, 0)
 
-# Color-blind friendly palette fallbacks (map to existing colors if specialized palette not loaded yet)
-CB_GREEN = GREEN
-CB_RED = RED
-CB_BLUE = BLUE
-CB_YELLOW = YELLOW
-CB_BROWN = BROWN
-CB_PURPLE = PURPLE
-CB_ORANGE = ORANGE
-CB_PINK = PINK
-CB_LIGHT_BLUE = LIGHT_BLUE
-CB_WHITE = WHITE
-CB_DARK_GREEN = DARK_GREEN
+# Colorblind-friendly color constants
+CB_GREEN = (0, 100, 0)
+CB_BLUE = (0, 0, 150)
+CB_RED = (200, 0, 0)
+CB_YELLOW = (200, 200, 0)
+CB_BROWN = (120, 60, 20)
+CB_LIGHT_BLUE = (100, 200, 255)
+CB_DARK_GREEN = (0, 100, 0)
+CB_ORANGE = (255, 140, 0)
+CB_PURPLE = (100, 0, 100)
+
+# Additional color for UI
+DARK_GREEN = (0, 100, 0)
+
+# Utility imports for file operations
+import os
+import json
+# ...other imports as needed...
+
+# ...existing code...
+
+class Game:
+    # ...existing code...
+    def run(self):
+        """Main game loop"""
+        while self.running:
+            self.handle_events()
+            # Handle reset confirmation timer (in all game states)
+            if self.reset_confirmation_active and self.reset_confirmation_timer > 0:
+                self.reset_confirmation_timer -= 1
+                if self.reset_confirmation_timer <= 0:
+                    self.reset_confirmation_active = False
+            if self.game_state == GameState.PLAYING and not self.paused:
+                # Update game objects
+                self.all_sprites.update()
+                # Increment frame counter for grace-period logic
+                if hasattr(self, 'frames_since_start'):
+                    self.frames_since_start += 1
+                # Update bounce cooldown to prevent infinite loops
+                if self.bounce_cooldown > 0:
+                    self.bounce_cooldown -= 1
+                    if self.bounce_cooldown == 0:
+                        self.last_bounce_platform = None
+                # Update sprite tracking for dirty rectangle system (before movement)
+                self.update_sprite_tracking()
+                # Ensure background music keeps playing (check every few seconds)
+                self.check_music_playback()
+                # Optimize platform management for performance
+                platform_stats = self.optimize_platforms()
+                # Aggressive sprite cleanup for all object types
+                sprite_stats = self.aggressive_sprite_cleanup()
+                # Update spatial grid for efficient collision detection (only when needed)
+                if sprite_stats.get('cleanup_triggered', False) or platform_stats.get('cleanup_triggered', False):
+                    self.update_spatial_grid()
+                # Throttled spatial structure update for performance
+                self.update_spatial_structures()
+                self.handle_collisions()
+                typing_result = self.handle_typing_challenge()
+                if typing_result == "game_over":
+                    # Typing mode game over - trigger game over state
+                    if self.game_start_time:
+                        duration = time.time() - self.game_start_time
+                        # record_game_end expects (score, duration, game_mode)
+                        self.statistics.record_game_end(self.score, duration, self.game_mode)
+                    # Check for new high score before transitioning to game over
+                    self.new_high_score = self.add_high_score(self.score, self.game_mode)
+                    if self.new_high_score:
+                        self.celebration_timer = 180  # 3 seconds at 60 FPS
+                        self.statistics.record_achievement("new_high_score", self.score)
+                    # Save statistics
+                    self.save_statistics()
+                    self.game_state = GameState.GAME_OVER
+                    # Do not return; continue loop to show game over screen
+                self.update_camera()
+                self.check_game_over()
+                # Update tutorial system
+                if self.settings.get("tutorial_enabled", True):
+                    self.tutorial.update()
+                # Update visual effects with optimized teleport effects management
+                teleport_stats = self.optimize_teleport_effects()
+                self.particle_system.update()
+                # Monitor particle system performance and auto-adjust if needed
+                self._monitor_particle_performance()
+                # Adaptive performance monitoring and optimization
+                self._monitor_and_adapt_performance()
+            # Always update screenshot timer if active
+            if self.screenshot_timer > 0:
+                self.screenshot_timer -= 1
+            self.draw()
+            self.clock.tick(FPS)
+        pygame.quit()
+class GameState(Enum):
+    MENU = "menu"
+    PLAYING = "playing"
+    PAUSED = "paused"
+    GAME_OVER = "game_over"
+    INSTRUCTIONS = "instructions"
+    STATISTICS = "statistics"
+    SETTINGS = "settings"
+    PLAY_GAME_SELECT = "play_game_select"
+    DIFFICULTY_SELECT = "difficulty_select"
 
 class GameMode(Enum):
     NORMAL = "normal"
     HARD = "hard"
     TYPING = "typing"
-
-class GameState(Enum):
-    MENU = "menu"
-    PLAY_GAME_SELECT = "play_game_select"
-    PLAYING = "playing"
-    PAUSED = "paused"
-    INSTRUCTIONS = "instructions"
-    GAME_OVER = "game_over"
-    DIFFICULTY_SELECT = "difficulty_select"
-    STATISTICS = "statistics"
-    SETTINGS = "settings"
 
 class TypingDifficulty(Enum):
     EASY = "easy"
@@ -267,21 +341,21 @@ class Tutorial:
         if not self.active:
             return
             
-        # Semi-transparent overlay
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        overlay.set_alpha(self.overlay_alpha // 3)
-        overlay.fill((0, 0, 0))
-        screen.blit(overlay, (0, 0))
+        # No full-screen overlay - keep game visible
         
-        # Tutorial box
+        # Tutorial box with semi-transparent background
         box_width = 600
         box_height = 200
         box_x = (SCREEN_WIDTH - box_width) // 2
         box_y = 50  # Position at top of screen with some padding
         
-        # Box background
+        # Create semi-transparent box background
         box_rect = pygame.Rect(box_x, box_y, box_width, box_height)
-        pygame.draw.rect(screen, (255, 255, 255), box_rect, border_radius=15)
+        box_surface = pygame.Surface((box_width, box_height), pygame.SRCALPHA)
+        box_surface.fill((255, 255, 255, 220))  # White with 220/255 opacity
+        screen.blit(box_surface, (box_x, box_y))
+        
+        # Draw border
         pygame.draw.rect(screen, (0, 0, 0), box_rect, 3, border_radius=15)
         
         # Get current step info
@@ -319,7 +393,7 @@ class Tutorial:
         # Progress indicator
         if self.step_completed or step_info["condition"]():
             checkmark = "✓ Step Complete - Moving to next..."
-            check_text = instruction_font.render(checkmark, True, (0, 150, 0))
+            check_text = instruction_font.render(checkmark, True, self.game.get_color('WARNING_TEXT'))
             check_rect = check_text.get_rect()
             check_rect.centerx = box_x + box_width // 2
             check_rect.y = box_y + box_height - 15
@@ -2400,7 +2474,11 @@ class Platform(pygame.sprite.Sprite):
     def __init__(self, x, y, platform_type=PlatformType.STATIC, game=None):
         super().__init__()
         self.platform_type = platform_type
-        self.width = 320
+        # Standard platform width; Hard Mode uses smaller platforms for added difficulty
+        if game and getattr(game, 'game_mode', None) == GameMode.HARD:
+            self.width = 80  # Small platform width in Hard Mode
+        else:
+            self.width = 160  # Normal/Typing width (halved from original long width 320)
         self.height = 20
         self.game = game
         
@@ -2482,6 +2560,9 @@ class Platform(pygame.sprite.Sprite):
             self.disappear_timer = random.randint(120, 180)  # 2-3 seconds at 60 FPS
             self.warning_started = False
             
+        # Apply colorblind pattern overlays for better differentiation
+        self._apply_colorblind_pattern()
+
         self.rect = self.image.get_rect()
         self.rect.x = x
         self.rect.y = y
@@ -2680,6 +2761,52 @@ class Platform(pygame.sprite.Sprite):
         self.rect.x = self.rect.x  # Keep current position
         self.rect.y = self.rect.y
         self.used = False
+
+        # Apply colorblind pattern overlays for reused platforms
+        self._apply_colorblind_pattern()
+
+    def _apply_colorblind_pattern(self):
+        """Overlay simple patterns when colorblind mode is active to distinguish types."""
+        if not (self.game and self.game.settings.get("colorblind_mode")):
+            return
+        # Create a transparent overlay surface
+        overlay = pygame.Surface((self.image.get_width(), self.image.get_height()), pygame.SRCALPHA)
+        pattern_color = (0, 0, 0, 80)  # Semi-transparent dark pattern
+        if self.platform_type == PlatformType.MOVING:
+            # Diagonal stripes
+            for x in range(-self.height, self.width, 10):
+                pygame.draw.line(overlay, pattern_color, (x, 0), (x + self.height, self.height), 3)
+        elif self.platform_type == PlatformType.SPRING:
+            # Vertical stripes
+            for x in range(0, self.width, 8):
+                pygame.draw.line(overlay, pattern_color, (x, 0), (x, self.height), 2)
+        elif self.platform_type == PlatformType.BREAKABLE:
+            # Dots grid
+            for x in range(6, self.width, 12):
+                for y in range(6, self.height, 12):
+                    pygame.draw.circle(overlay, pattern_color, (x, y), 3)
+        elif self.platform_type == PlatformType.ICE:
+            # Crosshatch
+            for x in range(-self.height, self.width, 12):
+                pygame.draw.line(overlay, pattern_color, (x, 0), (x + self.height, self.height), 2)
+            for x in range(0, self.width + self.height, 12):
+                pygame.draw.line(overlay, pattern_color, (x, 0), (x - self.height, self.height), 2)
+        elif self.platform_type == PlatformType.CONVEYOR:
+            # Double arrows emphasize direction
+            for i in range(5, self.width - 5, 20):
+                pygame.draw.polygon(overlay, pattern_color, [(i, 5), (i + 10, self.height // 2), (i, self.height - 5)])
+        elif self.platform_type == PlatformType.PORTAL:
+            # Concentric dots
+            cx, cy = self.width // 2, self.height // 2
+            for r in range(4, min(cx, cy), 6):
+                pygame.draw.circle(overlay, pattern_color, (cx, cy), r, 1)
+        elif self.platform_type == PlatformType.DISAPPEARING:
+            # Large X
+            pygame.draw.line(overlay, pattern_color, (0, 0), (self.width, self.height), 3)
+            pygame.draw.line(overlay, pattern_color, (self.width, 0), (0, self.height), 3)
+
+        # Blend overlay
+        self.image.blit(overlay, (0, 0))
 
 class Powerup(pygame.sprite.Sprite):
     """Collectible powerup items"""
@@ -2984,24 +3111,44 @@ class TypingChallenge:
         overlay.set_alpha(128)
         screen.blit(overlay, (0, SCREEN_HEIGHT // 2 - 80))
         
-        # Draw difficulty indicator
-        diff_text = pygame.font.Font(None, 24).render(f"Difficulty: {self.difficulty.value.upper()}", True, YELLOW)
-        screen.blit(diff_text, (SCREEN_WIDTH // 2 - diff_text.get_width() // 2, SCREEN_HEIGHT // 2 - 70))
+        # (Difficulty text removed per requirement)
         
-        # Draw target word
-        target_text = self.font.render(f"Type: {self.current_word}", True, WHITE)
-        screen.blit(target_text, (SCREEN_WIDTH // 2 - target_text.get_width() // 2, SCREEN_HEIGHT // 2 - 40))
+        # Draw target word (removed 'Type:' prefix per requirement)
+        target_text = self.font.render(self.current_word, True, WHITE)
+        screen.blit(target_text, (SCREEN_WIDTH // 2 - target_text.get_width() // 2, SCREEN_HEIGHT // 2 - 50))
         
-        # Draw typed word
-        typed_text = self.font.render(f"You: {self.typed_word}", True, YELLOW)
-        screen.blit(typed_text, (SCREEN_WIDTH // 2 - typed_text.get_width() // 2, SCREEN_HEIGHT // 2))
+        # Draw input box with typed text and blinking cursor (replacing 'You:' label)
+        input_font = self.font
+        # Render typed text in white for high contrast
+        typed_surface = input_font.render(self.typed_word, True, WHITE)
+        box_padding_x = 10
+        box_padding_y = 6
+        box_width = max(300, typed_surface.get_width() + box_padding_x * 2 + 8)  # Ensure minimum width
+        box_height = typed_surface.get_height() + box_padding_y * 2
+        box_x = SCREEN_WIDTH // 2 - box_width // 2
+        box_y = SCREEN_HEIGHT // 2 - box_height // 2
+        input_rect = pygame.Rect(box_x, box_y, box_width, box_height)
+        # Dark input box background with white border for visibility
+        pygame.draw.rect(screen, (30,30,30), input_rect, border_radius=4)
+        pygame.draw.rect(screen, WHITE, input_rect, 2, border_radius=4)
+        # Center-align typed text inside the input box
+        text_start_x = box_x + (box_width - typed_surface.get_width()) // 2
+        text_start_y = box_y + box_padding_y
+        screen.blit(typed_surface, (text_start_x, text_start_y))
+        # Blinking cursor positioned after the centered text
+        cursor_tick = pygame.time.get_ticks()
+        if (cursor_tick // 500) % 2 == 0:
+            cursor_x = text_start_x + typed_surface.get_width() + 2
+            cursor_y = text_start_y
+            cursor_h = typed_surface.get_height()
+            pygame.draw.line(screen, WHITE, (cursor_x, cursor_y), (cursor_x, cursor_y + cursor_h), 2)
         
         # Draw timer bar
         if self.timer_active:
             bar_width = 300
             bar_height = 20
             bar_x = SCREEN_WIDTH // 2 - bar_width // 2
-            bar_y = SCREEN_HEIGHT // 2 + 40
+            bar_y = SCREEN_HEIGHT // 2 + 50
             
             # Background bar (gray)
             pygame.draw.rect(screen, GRAY, (bar_x, bar_y, bar_width, bar_height))
@@ -3594,6 +3741,10 @@ class Game:
                     "expanded": True,
                     "options": ["Doodler R", "Doodler G", "Doodler B"]
                 },
+                "Palette Preview": {
+                    "expanded": False,
+                    "options": []
+                },
                 "Performance": {
                     "expanded": False,
                     "options": ["Scroll Speed"]
@@ -3991,10 +4142,12 @@ class Game:
             sound_copy.play()
 
     def get_jump_power(self):
-        """Return mode-aware jump power (Normal slowed by 50%)."""
+        """Return mode-aware jump power.
+        Align Hard mode with Normal so both share the same jump physics.
+        """
         base = JUMP_POWER
-        if self.game_mode == GameMode.NORMAL:
-            return base * 0.5  # 50% slower/shallower jump in Normal
+        if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+            return base * 0.5  # Use same reduced jump as Normal for Hard
         return base
 
     def clear_collection(self, collection):
@@ -4071,7 +4224,11 @@ class Game:
         self.path_platforms = []
         self.current_path_index = 0
         
-        # Create initial platforms (now that doodler exists)
+        # Generate full upward path of platforms first (including special types & powerups)
+        # This must be called BEFORE generate_initial_platforms so path data is available
+        self.generate_platform_path()
+        
+        # Create initial platforms from the generated path (now that path exists)
         self.generate_initial_platforms()
         
         # Force update spatial structures with initial platforms
@@ -4093,18 +4250,18 @@ class Game:
         
     def set_platform_limits_for_mode(self):
         """Set platform generation limits based on current game mode"""
-        if self.game_mode == GameMode.NORMAL:
-            # Maximum of 10 platforms on screen at one time
+        if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+            # Align Hard with Normal for identical feel
             self.max_platforms = 10
-        elif self.game_mode == GameMode.HARD:
-            # Hard mode: strict 6 platform limit for maximum challenge
-            self.max_platforms = 6
         else:
             # Typing mode gets more platforms for better stability
             self.max_platforms = 10
     
     def check_platform_overlap(self, x, y, width=320, height=15):
-        """Check if a platform at the given position would overlap with existing platforms"""
+        """Check if a platform at the given position would overlap with existing platforms
+        Default width adjusted to 160 to match new long platform width.
+        """
+        width = 160 if width == 320 else width
         # Create a temporary rect for the proposed platform
         proposed_rect = pygame.Rect(x, y, width, height)
         
@@ -4115,7 +4272,10 @@ class Game:
         return False
     
     def find_non_overlapping_position(self, initial_x, initial_y, max_attempts=20, width=320, height=15):
-        """Find a position near the initial coordinates that doesn't overlap with existing platforms"""
+        """Find a position near the initial coordinates that doesn't overlap with existing platforms
+        Default width adjusted to 160 to match new long platform width.
+        """
+        width = 160 if width == 320 else width
         # Try the initial position first
         if not self.check_platform_overlap(initial_x, initial_y, width, height):
             return initial_x, initial_y
@@ -4198,16 +4358,11 @@ class Game:
     
     def get_smart_horizontal_position(self, reference_x, target_y, ensure_reachable=True):
         """Get a smart horizontal position that provides good distribution and avoids clustering"""
-        # Constants for doodler reach (Hard Mode gets most conservative settings for reachability)
-        if self.game_mode == GameMode.NORMAL:
+        # Constants for doodler reach (Hard aligned with Normal)
+        if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
             max_horizontal_reach = 180
             challenge_distance = 140
             safe_distance = 100
-        elif self.game_mode == GameMode.HARD:
-            # Hard Mode: prioritize reachability with ultra-conservative distances
-            max_horizontal_reach = 80  # Ultra-conservative for guaranteed reachability
-            challenge_distance = 50    # Very safe challenge distance
-            safe_distance = 40         # Ultra-safe distance (matches our ±40px positioning)
         else:  # Typing Mode
             max_horizontal_reach = 160
             challenge_distance = 120
@@ -4291,12 +4446,7 @@ class Game:
                 if horizontal_distance <= safe_distance:  # Use safe distance for fallbacks
                     good_candidates.append(candidate_x)
         
-        # Hard Mode specific: if still no candidates, force very close positions
-        if not good_candidates and self.game_mode == GameMode.HARD:
-            for offset in [-40, -20, 0, 20, 40]:  # Very close positions
-                candidate_x = reference_x + offset
-                if 50 <= candidate_x <= SCREEN_WIDTH - 370:
-                    good_candidates.append(candidate_x)
+        # Hard mode now follows Normal behavior (no extra constraint)
                     
         # If even safe fallbacks don't work, add emergency reachable positions
         if not good_candidates:
@@ -4309,13 +4459,8 @@ class Game:
         if good_candidates:
             return random.choice(good_candidates)
         else:
-            # Emergency fallback - mode-specific safety
-            if self.game_mode == GameMode.HARD:
-                # Hard Mode: stay very close for guaranteed reachability
-                offset = random.randint(-30, 30)
-            else:
-                # Other modes: slightly more variation
-                offset = random.randint(-50, 50)
+            # Emergency fallback – unified for Normal/Hard
+            offset = random.randint(-50, 50)
             return max(50, min(SCREEN_WIDTH - 370, reference_x + offset))
             
     def generate_platform_path(self):
@@ -4335,10 +4480,8 @@ class Game:
         # Generate platforms going up to the target height
         while current_y > -self.path_height:
             # Mode-specific spacing - significantly reduced for guaranteed reachability
-            if self.game_mode == GameMode.NORMAL:
-                vertical_spacing = random.randint(80, 100)   # Further reduced for guaranteed reachability
-            elif self.game_mode == GameMode.HARD:
-                vertical_spacing = random.randint(120, 150)  # Tighten spacing to ensure reachability
+            if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+                vertical_spacing = random.randint(80, 100)
             else:  # TYPING
                 vertical_spacing = random.randint(70, 90)    # Conservative spacing for typing mode
             
@@ -4346,28 +4489,13 @@ class Game:
             current_y -= vertical_spacing
             
             # Calculate horizontal position with intelligent path planning
-            if self.game_mode == GameMode.HARD:
-                # Hard mode: first few platforms stay EXTREMELY close, then gradually expand
-                if len(self.path_platforms) < 5:
-                    # First 5 platforms: stay within ±15px for guaranteed reachability
-                    horizontal_offset = random.randint(-15, 15)
-                elif len(self.path_platforms) < 10:
-                    # Next 5 platforms: slightly more variation but still conservative
-                    horizontal_offset = random.randint(-25, 25)
-                else:
-                    # After that: use zigzag pattern for better screen coverage while staying reachable
-                    # Alternate between left and right movements
-                    if len(self.path_platforms) % 4 < 2:
-                        # Move right
-                        horizontal_offset = random.randint(10, 40)
-                    else:
-                        # Move left
-                        horizontal_offset = random.randint(-40, -10)
-            else:
+            if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
                 # Normal/Typing: reduced horizontal movement for better reachability
                 max_horizontal_move = 80  # Reduced from 120
                 horizontal_offset = random.randint(-max_horizontal_move, max_horizontal_move)
-            
+            else:
+                max_horizontal_move = 80
+                horizontal_offset = random.randint(-max_horizontal_move, max_horizontal_move)
             current_x += horizontal_offset
             # Keep within screen bounds with margins
             current_x = max(80, min(SCREEN_WIDTH - 240, current_x))
@@ -4382,9 +4510,7 @@ class Game:
                 v_distance = abs(current_y - last_platform['y'])
                 
                 # Mode-specific reachability limits
-                if self.game_mode == GameMode.HARD:
-                    max_h_distance = 70  # Reduced from 80 for even safer jumps
-                elif self.game_mode == GameMode.NORMAL:
+                if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
                     max_h_distance = 120
                 else:  # Typing
                     max_h_distance = 140
@@ -4406,18 +4532,20 @@ class Game:
             self.path_platforms.append(platform_data)
             
             # Add powerups occasionally (not in hard mode)
-            if (self.game_mode != GameMode.HARD and 
-                random.random() < 0.03 and  # 3% chance
-                len(self.path_platforms) > 10):  # Not too early
-                
-                powerup_data = {
-                    'x': current_x + random.randint(-20, 20),
-                    'y': current_y - 40,
-                    'type': random.choice([PowerupType.ROCKET, PowerupType.MAGNET, PowerupType.SHIELD]),
-                    'active': False
-                }
-                # Store powerup with platform for easy management
-                platform_data['powerup'] = powerup_data
+            # Increased powerup frequency for Normal Mode (from 3% -> 7%).
+            # Typing Mode remains at original 3%. Hard Mode still excluded.
+            if self.game_mode != GameMode.HARD and len(self.path_platforms) > 10:
+                # Triple Normal mode powerup frequency (0.07 -> 0.30). Typing unchanged.
+                powerup_chance = 0.30 if self.game_mode == GameMode.NORMAL else 0.03
+                if random.random() < powerup_chance:
+                    powerup_data = {
+                        'x': current_x + random.randint(-20, 20),
+                        'y': current_y - 40,
+                        'type': random.choice([PowerupType.ROCKET, PowerupType.MAGNET, PowerupType.SHIELD]),
+                        'active': False
+                    }
+                    # Store powerup with platform for easy management
+                    platform_data['powerup'] = powerup_data
         
         self.path_generated = True
         print(f"Generated path with {len(self.path_platforms)} platforms")
@@ -4426,69 +4554,99 @@ class Game:
         """Choose appropriate platform type based on height"""
         height = abs(y)  # Convert to positive height
         
-        # Hard mode: only static and moving platforms (blue). Favor static.
+        # Align Hard with Normal platform variety
         if self.game_mode == GameMode.HARD:
-            return random.choices(
-                [PlatformType.STATIC, PlatformType.MOVING],
-                weights=[90, 10]
-            )[0]
+            height = abs(y)
+            if height < 1000:
+                # Removed ICE, BREAKABLE, CONVEYOR from generation (redistributed weights)
+                return random.choices(
+                    [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING,
+                     PlatformType.PORTAL, PlatformType.DISAPPEARING],
+                    weights=[25, 65, 35, 10, 10]
+                )[0]
+            elif height < 5000:
+                return random.choices(
+                    [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING,
+                     PlatformType.PORTAL, PlatformType.DISAPPEARING],
+                    weights=[20, 75, 40, 12, 12]
+                )[0]
+            else:
+                return random.choices(
+                    [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING,
+                     PlatformType.PORTAL, PlatformType.DISAPPEARING],
+                    weights=[15, 70, 45, 15, 15]
+                )[0]
         
         if height < 1000:
-            # Early game: mostly static platforms
+            # Removed ICE, BREAKABLE, CONVEYOR globally
             return random.choices(
-                [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING],
-                weights=[70, 20, 10]
+                [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING,
+                 PlatformType.PORTAL, PlatformType.DISAPPEARING],
+                weights=[25, 80, 45, 15, 15]
             )[0]
         elif height < 5000:
-            # Mid game: more variety
             return random.choices(
-                [PlatformType.STATIC, PlatformType.MOVING, PlatformType.BREAKABLE, PlatformType.SPRING, PlatformType.ICE],
-                weights=[40, 25, 15, 10, 10]
+                [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING,
+                 PlatformType.PORTAL, PlatformType.DISAPPEARING],
+                weights=[20, 85, 50, 20, 20]
             )[0]
         else:
-            # Late game: all platform types
             return random.choices(
-                [PlatformType.STATIC, PlatformType.MOVING, PlatformType.BREAKABLE, 
-                 PlatformType.SPRING, PlatformType.ICE, PlatformType.CONVEYOR, 
+                [PlatformType.STATIC, PlatformType.MOVING, PlatformType.SPRING,
                  PlatformType.PORTAL, PlatformType.DISAPPEARING],
-                weights=[30, 20, 15, 10, 10, 5, 5, 5]
+                weights=[15, 80, 55, 25, 25]
             )[0]
     
     def generate_initial_platforms(self):
-        """Simplified initial generation:
-        - Create starting platform under doodler
-        - Reuse existing pool to position remaining platforms strictly ABOVE camera
-        - Maintain fixed platform count without spawning inside visible area
+        """Initial generation using platforms from the pre-generated path.
+        Activates path platforms within the starting view to ensure variety from the beginning.
         """
-        camera_top = self.camera_y  # World Y of top of screen
-        start_platform_y = SCREEN_HEIGHT - 30  # Keep starting platform visible under doodler
-
-        if self.doodler:
-            start_platform_x = max(40, min(SCREEN_WIDTH - 360, self.doodler.rect.centerx - 160))
-        else:
-            start_platform_x = SCREEN_WIDTH // 2 - 160
-
-        start_platform = self.platform_pool.get_platform(start_platform_x, start_platform_y, PlatformType.STATIC, self)
-        start_platform.is_starting_platform = True
-        start_platform.path_data_index = None
-        self.platforms.add(start_platform)
-        self.all_sprites.add(start_platform)
-
-        # Create remaining platforms above camera
-        highest_y = camera_top - 80  # Begin headroom
-        while len(self.platforms) < self.max_platforms:
-            spacing = random.randint(90, 140)
-            new_y = highest_y - spacing
-            new_x = random.randint(0, SCREEN_WIDTH - start_platform.width)
-            plat = self.platform_pool.get_platform(new_x, new_y, PlatformType.STATIC, self)
-            plat.is_preloaded_platform = True
-            self.platforms.add(plat)
-            self.all_sprites.add(plat)
-            highest_y = new_y
+        if not self.path_generated or not self.path_platforms:
+            print("Warning: Path not generated, cannot create initial platforms from path")
+            return
+            
+        camera_top = self.camera_y
+        camera_bottom = self.camera_y + SCREEN_HEIGHT
+        half_width = 40 if self.game_mode == GameMode.HARD else 80
+        full_width = half_width * 2
         
-        # Hard Mode: no initial strict limit enforcement (allow many visible platforms)
+        # Activate platforms from path that are within initial view
+        platforms_added = 0
+        for i, platform_data in enumerate(self.path_platforms):
+            if platform_data['y'] >= camera_top - 200 and platform_data['y'] <= camera_bottom + 200:
+                if platforms_added >= self.max_platforms:
+                    break
+                    
+                # Create platform from path data
+                left_x = max(40, min(SCREEN_WIDTH - full_width - 40, int(platform_data['x'] - half_width)))
+                platform = self.platform_pool.get_platform(
+                    left_x, platform_data['y'], 
+                    platform_data['type'], self
+                )
+                if platform:
+                    platform.path_data_index = i
+                    # Mark first platform as starting platform
+                    if platforms_added == 0:
+                        platform.is_starting_platform = True
+                    self.platforms.add(platform)
+                    self.all_sprites.add(platform)
+                    platform_data['active'] = True
+                    platforms_added += 1
+                    
+                    # Add powerup if this platform has one
+                    if 'powerup' in platform_data:
+                        powerup_data = platform_data['powerup']
+                        if not powerup_data['active']:
+                            from doodle_jump import Powerup  # Local import to avoid circular dependency
+                            powerup = Powerup(
+                                powerup_data['x'], powerup_data['y'],
+                                powerup_data['type'], self
+                            )
+                            self.powerups.add(powerup)
+                            self.all_sprites.add(powerup)
+                            powerup_data['active'] = True
         
-        # Mark spatial structures as needing update
+        print(f"Generated {platforms_added} initial platforms from path")
         self.mark_spatial_structures_dirty()
             
     def update_active_platforms(self):
@@ -4497,32 +4655,23 @@ class Game:
             return
             
         # Define the range of platforms that should be active
-        # Hard mode uses larger buffer to accommodate wider spacing
-        if self.game_mode == GameMode.HARD:
-            camera_top = self.camera_y - 800  # Preload more platforms above to avoid flicker
-            camera_bottom = self.camera_y + SCREEN_HEIGHT + 1000  # Extended buffer for usability offscreen
-            bottom_offscreen_buffer = 1000
-        else:
-            camera_top = self.camera_y - 600  # Preload more platforms above to avoid flicker
-            camera_bottom = self.camera_y + SCREEN_HEIGHT + 800  # Extended buffer below camera for offscreen platforms
-            bottom_offscreen_buffer = 800
+        # Align Hard with Normal buffering
+        camera_top = self.camera_y - 600
+        camera_bottom = self.camera_y + SCREEN_HEIGHT + 800
+        bottom_offscreen_buffer = 800
         
         # Throttle to smooth spikes and avoid stutter (tuned for performance)
         max_additions_per_tick = 10  # Ensure ahead-of-camera platforms are ready
         max_removals_per_tick = 5
         # Soft limit + headroom: allow temporary surplus to preload above-camera platforms
-        if self.game_mode == GameMode.HARD:
-            soft_platform_limit = self.max_platforms + 3
-            hard_ceiling = self.max_platforms + 3
-        else:
-            soft_platform_limit = self.max_platforms + 4
-            hard_ceiling = self.max_platforms + 4
+        soft_platform_limit = self.max_platforms + 4
+        hard_ceiling = self.max_platforms + 4
         
         platforms_to_remove = []
         
         # Remove platforms that are too far below the camera
         # Hard mode grace period: extended to 3s with gradual cleanup
-        grace_active = self.game_mode == GameMode.HARD and getattr(self, 'game_start_time', None) and (time.time() - self.game_start_time) < 3.0
+        grace_active = False
         
         below_candidates = []
         for platform in self.platforms:
@@ -4563,7 +4712,9 @@ class Game:
                     if len(self.platforms) >= hard_ceiling:
                         break
                     # Create the platform
-                    left_x = max(40, min(SCREEN_WIDTH - 360, int(platform_data['x'] - 160)))
+                    half_width_dyn = 40 if self.game_mode == GameMode.HARD else 80
+                    full_width_dyn = half_width_dyn * 2
+                    left_x = max(40, min(SCREEN_WIDTH - full_width_dyn - 40, int(platform_data['x'] - half_width_dyn)))
                     platform = self.platform_pool.get_platform(
                         left_x, platform_data['y'], 
                         platform_data['type'], self
@@ -4604,8 +4755,10 @@ class Game:
                 self.platform_pool.return_platform(platform)
     
     def generate_platforms_above(self):
-        """Legacy method - now just updates active platforms from path"""
+        """Use pre-generated path - activate platforms from path_platforms"""
+        # Just activate platforms from the path - no random generation
         self.update_active_platforms()
+        return  # Don't generate random platforms - use the path!
             
         # Prevent generation if we're already at or near the platform limit
         # Hard mode gets exception when doodler is near top to ensure continuous path
@@ -4630,26 +4783,19 @@ class Game:
                 highest_platform_obj = platform
                 break
         
-        if self.game_mode == GameMode.HARD:
-            # Hard Mode: Always use doodler position as reference for ultra-conservative positioning
-            last_x = self.doodler.rect.centerx
-        else:
-            last_x = highest_platform_obj.rect.centerx if highest_platform_obj else SCREEN_WIDTH // 2
+        # Align Hard with Normal positioning reference
+        last_x = highest_platform_obj.rect.centerx if highest_platform_obj else SCREEN_WIDTH // 2
         
         # Adjust platform count based on game mode
-        if self.game_mode == GameMode.NORMAL:
-            platform_count = 1  # Normal: 75% reduction from original
-        elif self.game_mode == GameMode.HARD:
-            platform_count = 2  # Hard: Increased from 1 to 2 for better reachability
+        if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+            platform_count = 1
         else:
             platform_count = 3  # Typing: More platforms for consistent progress
             
         for i in range(platform_count):
             # Vertical spacing adjusted for each mode - reduced for reachability
-            if self.game_mode == GameMode.NORMAL:
-                vertical_spacing = random.randint(100, 120)  # Reduced from 140-155 for better reachability
-            elif self.game_mode == GameMode.HARD:
-                vertical_spacing = random.randint(50, 65)    # Reduced from 70-85 for ultra-conservative spacing
+            if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+                vertical_spacing = random.randint(100, 120)
             else:
                 vertical_spacing = random.randint(80, 100)   # Reduced from 110-140 for typing mode
             
@@ -4674,24 +4820,13 @@ class Game:
                     min_x = max(40, last_x - max_horizontal_gap)
                     max_x = min(SCREEN_WIDTH - 360, last_x + max_horizontal_gap)
                     x = random.randint(min_x, max_x)
-            elif self.game_mode == GameMode.HARD:
-                # Hard Mode: use ultra-conservative simple positioning for guaranteed reachability
-                max_safe_distance = 40  # Ultra-safe horizontal distance (well within 100px reach)
-                x = last_x + random.randint(-max_safe_distance, max_safe_distance)
-                x = max(50, min(SCREEN_WIDTH - 370, x))  # Clamp to screen bounds for wider platforms
-            else:
+            elif self.game_mode in (GameMode.NORMAL, GameMode.HARD):
                 # Normal Mode: use smart positioning
                 x = self.get_smart_horizontal_position(last_x, y, ensure_reachable=True)
             
             last_x = x
             
-            # Validate vertical spacing for hard mode (prevent unreachable gaps)
-            if self.game_mode == GameMode.HARD and i == 0:
-                # Ensure first new platform is reachable from highest existing platform
-                vertical_gap = highest_platform - y
-                max_safe_vertical = 95  # Conservative jump height for hard mode
-                if vertical_gap > max_safe_vertical:
-                    y = highest_platform - max_safe_vertical
+            # Unified spacing validation is handled by spacing ranges above
             
             # Platform type selection (favor static platforms for better gameplay)
             rand = random.random()
@@ -4719,101 +4854,57 @@ class Game:
             
             # Enforce reachability: ensure platform is within horizontal reach
             if highest_platform_obj:
-                ref_center_x = highest_platform_obj.rect.centerx
-                platform_center_x = final_x + 160
-                horizontal_distance = abs(platform_center_x - ref_center_x)
-                
-                if self.game_mode == GameMode.HARD:
-                    reach_limit = 80
-                elif self.game_mode == GameMode.NORMAL:
-                    reach_limit = 120
-                else:  # Typing
-                    reach_limit = 140
-                
-                if horizontal_distance > reach_limit:
-                    direction = 1 if ref_center_x > platform_center_x else -1
-                    target_center_x = ref_center_x + direction * (reach_limit - 20)
-                    final_x = max(40, min(SCREEN_WIDTH - 360, target_center_x - 160))
-            
-            # Final validation: only create platform if position is truly safe
-            if not self.check_platform_overlap(final_x, final_y):
-                platform = self.platform_pool.get_platform(final_x, final_y, platform_type, self)
-                if platform:
-                    self.platforms.add(platform)
-                    self.all_sprites.add(platform)
-                    # Add to position history for anti-clustering
-                    self.add_platform_to_history(final_x, final_y)
-            
-            # Handle portal pairing
-            if platform_type == PlatformType.PORTAL:
-                platform.get_portal_partner(self.platforms)
-                
-            # Generate powerups occasionally (2.5% chance - half of original 5%)
-            # Also check spacing to ensure powerups are spread out
-            powerup_y_position = y - 40  # Float above platform
-            can_spawn_powerup = True
-            
-            # Check spacing from last powerup
-            if self.last_powerup_y is not None:
-                vertical_distance = abs(powerup_y_position - self.last_powerup_y)
-                if vertical_distance < self.min_powerup_spacing:
-                    can_spawn_powerup = False
-            
-            # No powerups in hard mode
-            if can_spawn_powerup and self.game_mode != GameMode.HARD and random.random() < 0.025:  # Reduced from 0.05 to 0.025
-                powerup_types = [PowerupType.ROCKET, PowerupType.MAGNET, PowerupType.SHIELD]
-                if self.game_mode == GameMode.TYPING:
-                    powerup_types.append(PowerupType.TIME_SLOW)
-                
-                powerup_type = random.choice(powerup_types)
-                powerup_x = x + random.randint(-30, 30)
-                powerup = Powerup(powerup_x, powerup_y_position, powerup_type, self)
-                self.powerups.add(powerup)
-                self.all_sprites.add(powerup)
-                
-                # Update last powerup position for spacing control
-                self.last_powerup_y = powerup_y_position
-        
-        # Mark spatial structures as needing update
-        self.mark_spatial_structures_dirty()
-        
-        # Simple and reliable limit enforcement
-        self.enforce_simple_platform_limit()
-            
-    def ensure_reachable_platform(self, doodler_x, doodler_y, max_jump_height=140):
-        """Ensure there's at least one reachable platform above the doodler"""
-        # Disabled in world-coordinate recycling mode to prevent mid-screen spawning
-        if getattr(self, 'on_screen_platform_loop', False):
-            return
-        reachable_platforms = []
-        
-        for platform in self.platforms:
-            # Check if platform is above doodler and within jump range
-            if (platform.rect.y < doodler_y and 
-                doodler_y - platform.rect.y <= max_jump_height):
-                
-                # Check horizontal reachability (considering doodler can move while jumping)
-                horizontal_distance = abs(platform.rect.centerx - doodler_x)
-                max_horizontal_reach = DOODLER_SPEED * 20  # Approximate horizontal reach during jump
-                
-                if horizontal_distance <= max_horizontal_reach:
-                    reachable_platforms.append(platform)
-        
-        # If no reachable platforms found, add one
-        if not reachable_platforms:
-            safe_y = doodler_y - random.randint(80, 120)
-            if self.game_mode == GameMode.HARD:
-                safe_x = doodler_x + random.randint(-40, 40)  # Ultra-conservative Hard Mode positioning
-            else:
-                safe_x = doodler_x + random.randint(-100, 100)
-            safe_x = max(40, min(SCREEN_WIDTH - 360, safe_x))  # Keep within bounds
-            
-            # Check for overlap and find non-overlapping position for emergency platform
-            final_x, final_y = self.find_non_overlapping_position(safe_x, safe_y)
-            
-            emergency_platform = self.platform_pool.get_platform(final_x, final_y, PlatformType.STATIC, self)
-            self.platforms.add(emergency_platform)
-            self.all_sprites.add(emergency_platform)
+                """Maintain minimum platform count using world-coordinate recycling.
+                Rules:
+                - Platforms recycle only when far below camera (screen_y > SCREEN_HEIGHT + BUFFER)
+                - New/recycled platforms spawn strictly off-screen above camera (>=40px above camera top)
+                - Maintain count each frame: if below self.max_platforms, create platforms ahead of camera
+                - Use spacing new_world_y = highest_world_y - random(80,150)
+                """
+                if not self.doodler or not self.platforms:
+                    return
+
+                camera_scroll = self.camera_y  # world Y at top of screen
+                recycle_buffer = 600
+                min_count = self.max_platforms  # Treat max_platforms as required minimum
+
+                # 1. Recycle platforms far below camera
+                for p in list(self.platforms):
+                    screen_y = p.rect.y - camera_scroll
+                    if screen_y > SCREEN_HEIGHT + recycle_buffer:
+                        # Compute highest existing world y (smallest rect.y)
+                        highest_world_y = min(pl.rect.y for pl in self.platforms)
+                        spacing = random.randint(80, 150)
+                        new_world_y = highest_world_y - spacing
+                        if new_world_y > camera_scroll - 40:
+                            new_world_y = camera_scroll - 40 - spacing
+                        p.rect.y = new_world_y
+                        p.rect.x = random.randint(0, SCREEN_WIDTH - p.rect.width)
+
+                # 2. Ensure minimum count by creating additional off-screen platforms
+                while len(self.platforms) < min_count:
+                    highest_world_y = min(pl.rect.y for pl in self.platforms)
+                    spacing = random.randint(80, 150)
+                    new_world_y = highest_world_y - spacing
+                    if new_world_y > camera_scroll - 40:
+                        new_world_y = camera_scroll - 40 - spacing
+                    new_x = random.randint(0, SCREEN_WIDTH - 320)
+                    platform_type = self.choose_platform_type_for_height(new_world_y)
+                    plat = self.platform_pool.get_platform(new_x, new_world_y, platform_type, self)
+                    plat.is_preloaded_platform = True
+                    self.platforms.add(plat)
+                    self.all_sprites.add(plat)
+
+                # 3. Optional trimming if count drifts above limit (defensive)
+                if len(self.platforms) > min_count:
+                    # Remove only excess far-below platforms
+                    excess = len(self.platforms) - min_count
+                    far_below = [pl for pl in self.platforms if (pl.rect.y - camera_scroll) > SCREEN_HEIGHT + recycle_buffer]
+                    for pl in far_below[:excess]:
+                        self.platforms.remove(pl)
+                        self.all_sprites.remove(pl)
+                        self.platform_pool.return_platform(pl)
+        # (Removed stray reachable-platform emergency logic; handled by ensure_reachable_platform)
 
     # =========================================================================
     # COLLISION DETECTION AND PHYSICS
@@ -5087,7 +5178,8 @@ class Game:
             emergency_x = max(60, min(SCREEN_WIDTH - 360, emergency_x))
             
             # Create the emergency platform using the platform pool
-            emergency_platform = self.platform_pool.get_platform(emergency_x, emergency_y, PlatformType.STATIC, self)
+            platform_type = self.choose_platform_type_for_height(emergency_y)
+            emergency_platform = self.platform_pool.get_platform(emergency_x, emergency_y, platform_type, self)
             self.platforms.add(emergency_platform)
             self.all_sprites.add(emergency_platform)
             next_platform = emergency_platform
@@ -5282,12 +5374,10 @@ class Game:
 
     def get_starting_platform_ascent_threshold(self):
         """Return mode-specific ascent threshold before removing starting platform."""
-        if self.game_mode == GameMode.HARD:
-            return 320  # Hard mode: ensure more progress before removal
-        elif self.game_mode == GameMode.TYPING:
+        if self.game_mode == GameMode.TYPING:
             return 260  # Typing: slightly higher than normal for stability
         else:
-            return 240  # Normal mode default
+            return 240  # Normal/Hard default
 
     def manage_starting_platform(self):
         """Persist starting platform until BOTH:
@@ -5319,75 +5409,79 @@ class Game:
                 break  # Single starting platform expected
 
     def manage_on_screen_platforms(self):
-        """World-coordinate recycling loop.
-        Maintains fixed platform count; recycles far-below platforms strictly above camera.
-        Never spawns a platform inside the current visible area.
+        """Maintain minimum platform count using world-coordinate recycling.
+        Rules:
+        - Recycle only when platform is far below camera (screen_y > SCREEN_HEIGHT + buffer)
+        - Spawn/recycle strictly off-screen above camera (>=40px above top)
+        - Maintain minimum count (self.max_platforms) each frame
+        - Spacing formula: new_world_y = highest_world_y - random(80,150)
         """
         if not self.doodler or not self.platforms:
             return
 
-        # Configuration parameters
-        headroom = 300            # Maintain a vertical chain this far above camera
-        recycle_buffer = 600      # Distance below bottom before recycling
-        min_spacing = 80          # Minimum vertical spacing between recycled platforms
-        max_spacing = 150         # Maximum vertical spacing
-        camera_top = self.camera_y
+        camera_scroll = self.camera_y
+        recycle_buffer = 600
+        min_count = self.max_platforms
 
-        # 1. Recycle platforms that are far below camera
+        # 1. Recycle platforms far below camera bottom
         for p in list(self.platforms):
-            if getattr(p, 'is_starting_platform', False):
-                continue
-            if p.is_below_camera(camera_top, recycle_buffer):
-                non_starting = [pl.rect.y for pl in self.platforms if not getattr(pl, 'is_starting_platform', False)]
-                highest_y = min(non_starting) if non_starting else camera_top - 80
-                spacing = random.randint(min_spacing, max_spacing)
-                new_y = highest_y - spacing
-                new_x = random.randint(0, SCREEN_WIDTH - p.rect.width)
-                if new_y > camera_top - 40:
-                    new_y = camera_top - 40 - spacing
-                p.rect.x = new_x
-                p.rect.y = new_y
+            screen_y = p.rect.y - camera_scroll
+            if screen_y > SCREEN_HEIGHT + recycle_buffer:
+                highest_world_y = min(pl.rect.y for pl in self.platforms)
+                spacing = random.randint(80, 150)
+                new_world_y = highest_world_y - spacing
+                if new_world_y > camera_scroll - 40:
+                    new_world_y = camera_scroll - 40 - spacing
+                p.rect.y = new_world_y
+                p.rect.x = random.randint(0, SCREEN_WIDTH - p.rect.width)
 
-        # 2. Ensure sufficient headroom above camera by recycling lowest platforms upward
-        non_starting_all = [pl.rect.y for pl in self.platforms if not getattr(pl, 'is_starting_platform', False)]
-        highest_y = min(non_starting_all) if non_starting_all else camera_top - 80
-        while highest_y > camera_top - headroom:
-            candidates = [pl for pl in self.platforms if not getattr(pl, 'is_starting_platform', False)]
-            if not candidates:
-                break
-            lowest = max(candidates, key=lambda pl: pl.rect.y)
-            spacing = random.randint(min_spacing, max_spacing)
-            new_y = highest_y - spacing
-            new_x = random.randint(0, SCREEN_WIDTH - lowest.rect.width)
-            if new_y > camera_top - 40:
-                new_y = camera_top - 40 - spacing
-            lowest.rect.x = new_x
-            lowest.rect.y = new_y
-            highest_y = new_y
+        # 2. Ensure minimum count by creating additional off-screen platforms above camera
+        while len(self.platforms) < min_count:
+            highest_world_y = min(pl.rect.y for pl in self.platforms)
+            spacing = random.randint(80, 150)
+            new_world_y = highest_world_y - spacing
+            if new_world_y > camera_scroll - 40:
+                new_world_y = camera_scroll - 40 - spacing
+            new_x = random.randint(0, SCREEN_WIDTH - 320)
+            platform_type = self.choose_platform_type_for_height(new_world_y)
+            plat = self.platform_pool.get_platform(new_x, new_world_y, platform_type, self)
+            plat.is_preloaded_platform = True
+            self.platforms.add(plat)
+            self.all_sprites.add(plat)
 
-        # 3. Enforce fixed platform count (defensive — should rarely trigger)
-        if len(self.platforms) > self.max_platforms:
-            overflow = len(self.platforms) - self.max_platforms
-            removable = [pl for pl in self.platforms
-                         if not getattr(pl, 'is_starting_platform', False)
-                         and pl.is_below_camera(camera_top, recycle_buffer)]
-            for pl in removable[:overflow]:
+        # 3. Defensive trimming: remove excess far-below platforms if count drifts above min_count
+        if len(self.platforms) > min_count:
+            excess = len(self.platforms) - min_count
+            far_below = [pl for pl in self.platforms if (pl.rect.y - camera_scroll) > SCREEN_HEIGHT + recycle_buffer]
+            for pl in far_below[:excess]:
                 self.platforms.remove(pl)
                 self.all_sprites.remove(pl)
                 self.platform_pool.return_platform(pl)
 
-        # 4. Final clearance enforcement: ensure all non-starting platforms remain off-screen above camera
-        for pl in self.platforms:
-            if getattr(pl, 'is_starting_platform', False):
-                continue
-            screen_y = pl.rect.y - camera_top
-            if screen_y > -40:  # Too close or visible; reposition
-                spacing = random.randint(min_spacing, max_spacing)
-                target_chain_top = min([p.rect.y for p in self.platforms if not getattr(p, 'is_starting_platform', False) and p != pl], default=camera_top - 80)
-                new_y = target_chain_top - spacing
-                if new_y > camera_top - 50:
-                    new_y = camera_top - 50 - spacing
-                pl.rect.y = new_y
+    def ensure_reachable_platform(self, doodler_x, doodler_y, max_jump_height=140):
+        """Stub retained for legacy calls. In recycling mode we never spawn mid-screen.
+        If recycling loop disabled, guarantee at least one platform above doodler by spawning
+        OFF-SCREEN above camera (never visible immediately).
+        """
+        if getattr(self, 'on_screen_platform_loop', True):
+            return
+        camera_top = self.camera_y
+        platforms_above = [p for p in self.platforms if p.rect.y < doodler_y]
+        if platforms_above:
+            nearest = min(platforms_above, key=lambda p: doodler_y - p.rect.y)
+            if doodler_y - nearest.rect.y <= max_jump_height:
+                return
+        spacing = random.randint(80, 150)
+        highest_world_y = min((p.rect.y for p in self.platforms), default=camera_top - 80)
+        new_world_y = highest_world_y - spacing
+        if new_world_y > camera_top - 40:
+            new_world_y = camera_top - 40 - spacing
+        new_x = random.randint(0, SCREEN_WIDTH - 320)
+        platform_type = self.choose_platform_type_for_height(new_world_y)
+        plat = self.platform_pool.get_platform(new_x, new_world_y, platform_type, self)
+        plat.is_preloaded_platform = True
+        self.platforms.add(plat)
+        self.all_sprites.add(plat)
     
     def emergency_platform_check(self):
         """Emergency check to prevent doodler from falling into void"""
@@ -5402,12 +5496,9 @@ class Game:
         
         # Check for reachable platforms (using mode-specific distances)
         reachable_count = 0
-        if self.game_mode == GameMode.HARD:
-            max_horizontal_reach = 100  # Ultra-conservative for guaranteed Hard Mode reachability
-            max_vertical_reach = 130    # Conservative vertical reach
-        else:
-            max_horizontal_reach = 180  # Normal reach
-            max_vertical_reach = 150    # Normal vertical reach
+        # Align Hard with Normal
+        max_horizontal_reach = 180
+        max_vertical_reach = 150
         
         for platform in self.platforms:
             vertical_distance = abs(platform.rect.y - doodler_y)
@@ -5418,7 +5509,7 @@ class Game:
                 reachable_count += 1
         
         # If no or very few reachable platforms, create emergency platforms (more generous for Hard Mode)
-        emergency_threshold = 2 if self.game_mode == GameMode.HARD else 1
+        emergency_threshold = 1
         if reachable_count <= emergency_threshold:
             # Respect platform limit
             available_slots = max(0, self.max_platforms - len(self.platforms))
@@ -5433,7 +5524,9 @@ class Game:
                 # Check for overlap and find non-overlapping position
                 final_x, final_y = self.find_non_overlapping_position(platform_x, platform_y)
                 
-                platform = self.platform_pool.get_platform(final_x, final_y, PlatformType.STATIC, self)
+                # Use variety from path generation logic
+                platform_type = self.choose_platform_type_for_height(final_y)
+                platform = self.platform_pool.get_platform(final_x, final_y, platform_type, self)
                 if platform:
                     self.platforms.add(platform)
                     self.all_sprites.add(platform)
@@ -5468,13 +5561,11 @@ class Game:
         last_x = lowest_platform_obj.rect.centerx if lowest_platform_obj else SCREEN_WIDTH // 2
         
         # Generate platforms below the lowest platform (75% reduction from original)
-        platform_count = 1 if self.game_mode == GameMode.NORMAL else 2  # Normal: 75% reduction, Typing: reduced too
+        platform_count = 1 if self.game_mode in (GameMode.NORMAL, GameMode.HARD) else 2
         for i in range(platform_count):  # 75% reduction for reduced platform frequency
             # Mode-specific vertical spacing - reduced for better reachability
-            if self.game_mode == GameMode.NORMAL:
-                vertical_spacing = random.randint(100, 120)  # Reduced from 140-155 for better reachability
-            elif self.game_mode == GameMode.HARD:
-                vertical_spacing = random.randint(50, 65)    # Reduced from 70-85 for guaranteed reachability
+            if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+                vertical_spacing = random.randint(100, 120)
             else:  # TYPING
                 vertical_spacing = random.randint(80, 100)   # Reduced from 110-140 for better reachability
             y = lowest_platform + 50 + (i * vertical_spacing)
@@ -5482,15 +5573,13 @@ class Game:
             # Better horizontal positioning (within doodler's reach)
             if i == 0:
                 # Keep within doodler's horizontal reach for all modes
-                if self.game_mode == GameMode.HARD:
-                    x = last_x + random.randint(-40, 40)  # Ultra-conservative Hard Mode positioning
-                elif self.game_mode == GameMode.NORMAL:
-                    x = last_x + random.randint(-180, 180)  # Within 200px reach but challenging
+                if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+                    x = last_x + random.randint(-180, 180)  # Unified with Normal
                 else:
                     x = last_x + random.randint(-80, 80)  # Keep typing mode easier
             else:
-                if self.game_mode == GameMode.HARD:
-                    x = last_x + random.randint(-40, 40)  # Ultra-conservative Hard Mode positioning
+                if self.game_mode in (GameMode.NORMAL, GameMode.HARD):
+                    x = random.randint(50, SCREEN_WIDTH - 100)
                 else:
                     x = random.randint(50, SCREEN_WIDTH - 100)
             
@@ -5500,8 +5589,9 @@ class Game:
             # Check for overlap and find non-overlapping position
             final_x, final_y = self.find_non_overlapping_position(x, y)
             
-            # Create platform
-            platform = self.platform_pool.get_platform(final_x, final_y, PlatformType.STATIC, self)
+            # Create platform with variety
+            platform_type = self.choose_platform_type_for_height(final_y)
+            platform = self.platform_pool.get_platform(final_x, final_y, platform_type, self)
             if platform:
                 self.platforms.add(platform)
                 self.all_sprites.add(platform)
@@ -5549,8 +5639,9 @@ class Game:
             # Check for overlap and find non-overlapping position
             final_x, final_y = self.find_non_overlapping_position(x, y)
             
-            # Create platform
-            platform = self.platform_pool.get_platform(final_x, final_y, PlatformType.STATIC, self)
+            # Create platform with variety
+            platform_type = self.choose_platform_type_for_height(final_y)
+            platform = self.platform_pool.get_platform(final_x, final_y, platform_type, self)
             if platform:
                 self.platforms.add(platform)
                 self.all_sprites.add(platform)
@@ -5861,6 +5952,20 @@ class Game:
         elif self.menu_selection == 4:  # Settings
             self.game_state = GameState.SETTINGS
             self.adjusting_setting = None  # Reset adjustment state
+            # Ensure settings UI core attributes exist (defensive re-init)
+            if not hasattr(self, 'settings_tab_names') or not self.settings_tab_names:
+                self.settings_tab_names = ["Audio", "Visual", "Text", "Controls", "Game"]
+            if not hasattr(self, 'current_settings_tab'):
+                self.current_settings_tab = 0
+            if not hasattr(self, 'settings_structure') or not self.settings_structure:
+                # Minimal fallback structure if original was somehow cleared
+                self.settings_structure = {
+                    "Audio": {"Volume Control": {"expanded": True, "options": ["Master Volume", "SFX Volume", "Music Volume"]}},
+                    "Visual": {"Display Effects": {"expanded": True, "options": ["Particle Effects", "Colorblind Mode", "Smooth Scrolling"]}},
+                    "Text": {"Text Colors": {"expanded": True, "options": ["Menu Text Color", "UI Text Color", "Score Text Color"]}},
+                    "Controls": {"Key Bindings": {"expanded": True, "options": ["Key Bindings"]}},
+                    "Game": {"Gameplay": {"expanded": True, "options": ["Immediate Death", "Reset High Scores"]}}
+                }
         elif self.menu_selection == 5:  # Quit
             self.running = False
     
@@ -6019,9 +6124,9 @@ class Game:
                 self.toggle_smooth_scrolling()
             elif original_index == 17:  # Immediate Death Toggle
                 self.toggle_immediate_death()
-            elif original_index == 18:  # Safety Net Toggle
-                self.toggle_safety_net()
-            elif original_index in [0, 1, 2, 7, 8, 9, 10, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26, 27]:  # Adjustable settings
+            elif original_index == 22:  # Reset High Scores
+                self.reset_high_scores()
+            elif original_index in [0, 1, 2, 7, 8, 9, 10, 11, 12, 13, 19, 20, 21, 23, 24, 25, 26, 27]:  # Adjustable settings
                 self.adjusting_setting = original_index
             else:
                 # Default case for other settings
@@ -6361,6 +6466,10 @@ class Game:
                     "expanded": True,
                     "options": ["Doodler R", "Doodler G", "Doodler B"]
                 },
+                "Palette Preview": {
+                    "expanded": False,
+                    "options": []
+                },
                 "Performance": {
                     "expanded": False,
                     "options": ["Scroll Speed"]
@@ -6453,7 +6562,7 @@ class Game:
             "Background R": 8, "Background G": 9, "Background B": 10,
             "Doodler R": 11, "Doodler G": 12, "Doodler B": 13,
             "Tutorial": 14, "Key Bindings": 15,
-            "Immediate Death": 17, "Safety Net": 18, "Reset High Scores": 22,
+            "Immediate Death": 17, "Reset High Scores": 22,
             # New text color options (3-button system)
             "Menu Text Color": 19, "UI Text Color": 20, "Score Text Color": 21
         }
@@ -6542,10 +6651,6 @@ class Game:
         """Toggle immediate death when falling off screen"""
         self.settings["immediate_death"] = not self.settings["immediate_death"]
     
-    def toggle_safety_net(self):
-        """Toggle safety net platform generation"""
-        self.settings["safety_net_enabled"] = not self.settings["safety_net_enabled"]
-    
     def get_color(self, color_name):
         """Get color based on current colorblind mode setting"""
         # Custom colors from settings
@@ -6563,6 +6668,16 @@ class Game:
             return self.get_text_color_rgb(self.settings.get("ui_text_color", "black"))
         elif color_name == 'CUSTOM_SCORE_TEXT':
             return self.get_text_color_rgb(self.settings.get("score_text_color", "white"))
+        elif color_name == 'SCORE_TEXT':
+            # Unified score text mapping (adapts in colorblind mode)
+            if self.settings.get("colorblind_mode"):
+                return (0, 0, 0)  # High contrast on adjusted palettes
+            return (0, 0, 0)
+        elif color_name == 'WARNING_TEXT':
+            # Warnings/success indicators mapping
+            if self.settings.get("colorblind_mode"):
+                return CB_ORANGE  # More distinguishable than pure red/green
+            return (0, 150, 0)  # Original green success/check color
         
         standard_colors = {
             'GREEN': (0, 255, 0),
@@ -6669,8 +6784,8 @@ class Game:
         current_color = self.settings.get(setting_key, "black")
         colors = ["white", "gray", "black"]
         color_names = ["White", "Gray", "Black"]
-        button_width = 65
-        button_height = 25
+        button_width = 75
+        button_height = 30
         button_spacing = 8
         
         for i, (color, name) in enumerate(zip(colors, color_names)):
@@ -6925,7 +7040,21 @@ class Game:
     def get_top_scores(self, mode):
         """Get top 5 scores for a specific mode"""
         mode_key = mode.value.lower()
-        return self.high_scores.get(mode_key, [])
+        scores = self.high_scores.get(mode_key, [])
+        
+        # Handle typing mode which has nested difficulty structure
+        if mode_key == "typing" and isinstance(scores, dict):
+            # Combine all typing difficulty scores with their difficulty labels
+            all_typing_scores = []
+            for difficulty, difficulty_scores in scores.items():
+                if isinstance(difficulty_scores, list):
+                    for score in difficulty_scores:
+                        all_typing_scores.append((score, difficulty.capitalize()))
+            # Sort by score (first element of tuple) in descending order
+            all_typing_scores.sort(key=lambda x: x[0], reverse=True)
+            return all_typing_scores[:5]
+        
+        return scores if isinstance(scores, list) else []
         
     def toggle_fullscreen(self):
         """Toggle between fullscreen and windowed mode"""
@@ -6949,30 +7078,45 @@ class Game:
     # =========================================================================
         
     def draw(self):
-        """Draw everything on screen"""
-        if self.game_state == GameState.MENU:
-            self.draw_menu()
-        elif self.game_state == GameState.PLAY_GAME_SELECT:
-            self.draw_play_game_select()
-        elif self.game_state == GameState.DIFFICULTY_SELECT:
-            self.draw_difficulty_select()
-        elif self.game_state == GameState.SETTINGS:
-            self.draw_settings()
-        elif self.game_state == GameState.INSTRUCTIONS:
-            self.draw_instructions()
-        elif self.game_state == GameState.STATISTICS:
-            self.draw_statistics()
-        elif self.game_state == GameState.PLAYING:
-            self.draw_game()
-        elif self.game_state == GameState.PAUSED:
-            self.draw_pause_screen()
-        elif self.game_state == GameState.GAME_OVER:
-            self.draw_game_over()
+        """Draw everything on screen with robust error handling"""
+        try:
+            if self.game_state == GameState.MENU:
+                self.draw_menu()
+            elif self.game_state == GameState.PLAY_GAME_SELECT:
+                self.draw_play_game_select()
+            elif self.game_state == GameState.DIFFICULTY_SELECT:
+                self.draw_difficulty_select()
+            elif self.game_state == GameState.SETTINGS:
+                self.draw_settings()
+            elif self.game_state == GameState.INSTRUCTIONS:
+                self.draw_instructions()
+            elif self.game_state == GameState.STATISTICS:
+                self.draw_statistics()
+            elif self.game_state == GameState.PLAYING:
+                self.draw_game()
+            elif self.game_state == GameState.PAUSED:
+                self.draw_pause_screen()
+            elif self.game_state == GameState.GAME_OVER:
+                self.draw_game_over()
+        except Exception as e:
+            # Prevent full game closure on unexpected render errors
+            print(f"Draw error: {e}")
+            try:
+                self.screen.fill(BLACK)
+                if hasattr(self, 'font'):
+                    err = self.font.render("Rendering Error - Returning to Menu", True, WHITE)
+                    self.screen.blit(err, (20, 20))
+                self.game_state = GameState.MENU
+            except Exception as nested:
+                print(f"Nested draw recovery error: {nested}")
         
         # Draw screenshot message if active
-        if self.screenshot_timer > 0 and self.screenshot_message:
-            self.draw_screenshot_message()
-            
+        try:
+            if self.screenshot_timer > 0 and self.screenshot_message:
+                self.draw_screenshot_message()
+        except Exception as sm_err:
+            print(f"Screenshot message draw error: {sm_err}")
+        
         pygame.display.flip()
         
     def draw_menu(self):
@@ -7042,7 +7186,7 @@ class Game:
         self.screen.blit(title_text, (start_x, start_y))
         
         # Normal Mode Scores
-        normal_title = small_font.render("Normal Mode:", True, DARK_GREEN)
+        normal_title = small_font.render("Normal Mode:", True, BLACK)
         self.screen.blit(normal_title, (start_x, start_y + 35))
         
         normal_scores = self.get_top_scores(GameMode.NORMAL)
@@ -7070,12 +7214,17 @@ class Game:
             self.screen.blit(empty_text, (start_x + 10, start_y + 150 + i * 18))
         
         # Typing Mode Scores
-        typing_title = small_font.render("Typing Mode:", True, DARK_GREEN)
+        typing_title = small_font.render("Typing Mode:", True, BLACK)
         self.screen.blit(typing_title, (start_x, start_y + 215))
         
         typing_scores = self.get_top_scores(GameMode.TYPING)
-        for i, score in enumerate(typing_scores[:3]):  # Show only top 3 to save space
-            score_text = small_font.render(f"{i + 1}. {score}", True, BLACK)
+        for i, score_data in enumerate(typing_scores[:3]):  # Show only top 3 to save space
+            if isinstance(score_data, tuple):
+                score, difficulty = score_data
+                score_text = small_font.render(f"{i + 1}. {score} - {difficulty}", True, BLACK)
+            else:
+                # Fallback for old format
+                score_text = small_font.render(f"{i + 1}. {score_data}", True, BLACK)
             self.screen.blit(score_text, (start_x + 10, start_y + 240 + i * 18))
         
         # Fill empty slots
@@ -7266,6 +7415,8 @@ class Game:
             
             # Draw sections and options
             self.draw_settings_sections()
+
+            # Palette preview is now drawn only when its section is expanded (handled in draw_settings_sections)
             
             # Instructions
             self.draw_settings_instructions()
@@ -7373,6 +7524,11 @@ class Game:
             
             # Draw section options if expanded
             if section_data["expanded"]:
+                if section_name == "Palette Preview":
+                    panel_height = self.draw_colorblind_palette_preview(current_y)
+                    # Advance below the panel with extra spacing
+                    current_y += panel_height + 15
+                    continue
                 for option_name in section_data["options"]:
                     current_y = self.draw_setting_option(option_name, option_index, current_y)
                     option_index += 1
@@ -7547,9 +7703,6 @@ class Game:
         elif original_index == 17:  # Immediate Death
             enabled = self.settings["immediate_death"]
             return "ON" if enabled else "OFF", BLACK if enabled else RED
-        elif original_index == 18:  # Safety Net
-            enabled = self.settings["safety_net_enabled"]
-            return "ON" if enabled else "OFF", BLACK if enabled else RED
         elif original_index == 19:  # Menu Text Color
             color = self.settings.get('menu_text_color', 'black').title()
             return color, self.get_text_color_rgb(color.lower())
@@ -7703,6 +7856,73 @@ class Game:
             
         # Position instruction text at the very bottom of the screen (25 pixels from bottom edge)
         self.screen.blit(instruction_text, (SCREEN_WIDTH // 2 - instruction_text.get_width() // 2, SCREEN_HEIGHT - 25))
+
+    def draw_colorblind_palette_preview(self, y_pos):
+        """Render a wide horizontal palette preview to avoid overlapping other settings UI.
+        Returns the vertical space consumed (panel height)."""
+        try:
+            # Palettes
+            standard = [
+                ("GREEN", (0, 255, 0)), ("BLUE", (0, 0, 255)), ("RED", (255, 0, 0)), ("YELLOW", (255, 255, 0)),
+                ("BROWN", (139, 69, 19)), ("LIGHT", (173, 216, 230)), ("DARK", (0, 128, 0)), ("ORANGE", (255, 165, 0)),
+                ("PURPLE", (128, 0, 128)), ("PINK", (255, 192, 203))
+            ]
+            colorblind_map = {
+                "GREEN": CB_GREEN, "BLUE": CB_BLUE, "RED": CB_RED, "YELLOW": CB_YELLOW,
+                "BROWN": CB_BROWN, "LIGHT": CB_LIGHT_BLUE, "DARK": CB_DARK_GREEN, "ORANGE": CB_ORANGE,
+                "PURPLE": CB_PURPLE, "PINK": CB_LIGHT_BLUE
+            }
+            panel_margin = 50
+            panel_width = SCREEN_WIDTH - panel_margin * 2
+            box_h = 34
+            gap_x = 10
+            box_w = 60
+            total_width = len(standard) * box_w + (len(standard) - 1) * gap_x
+            if total_width > panel_width - 40:  # shrink boxes to fit
+                box_w = int((panel_width - 40 - (len(standard) - 1) * gap_x) / len(standard))
+                total_width = len(standard) * box_w + (len(standard) - 1) * gap_x
+            panel_height = 180
+            panel_rect = pygame.Rect(panel_margin, y_pos + 5, panel_width, panel_height)
+            pygame.draw.rect(self.screen, (240, 240, 240), panel_rect, border_radius=8)
+            pygame.draw.rect(self.screen, BLACK, panel_rect, 2, border_radius=8)
+
+            # Title
+            title = self.font.render("Palette Preview", True, BLACK)
+            self.screen.blit(title, (panel_rect.x + 12, panel_rect.y + 12))
+
+            small_font = pygame.font.Font(None, 22)
+            start_x = panel_rect.x + (panel_rect.width - total_width) // 2
+            std_y = panel_rect.y + 55
+            cb_y = std_y + box_h + 40
+
+            std_header = small_font.render("Standard", True, BLACK)
+            cb_header = small_font.render("Colorblind", True, BLACK)
+            self.screen.blit(std_header, (start_x, std_y - 24))
+            self.screen.blit(cb_header, (start_x, cb_y - 24))
+
+            for i, (name, std_color) in enumerate(standard):
+                x = start_x + i * (box_w + gap_x)
+                std_rect = pygame.Rect(x, std_y, box_w, box_h)
+                cb_rect = pygame.Rect(x, cb_y, box_w, box_h)
+                # Draw standard color box with name inside
+                pygame.draw.rect(self.screen, std_color, std_rect, border_radius=5)
+                pygame.draw.rect(self.screen, BLACK, std_rect, 2, border_radius=5)
+                label_std = small_font.render(name, True, BLACK)
+                self.screen.blit(label_std, (std_rect.x + (box_w - label_std.get_width()) // 2, std_rect.y + (box_h - label_std.get_height()) // 2))
+                # Draw colorblind equivalent
+                cb_color = colorblind_map[name]
+                pygame.draw.rect(self.screen, cb_color, cb_rect, border_radius=5)
+                pygame.draw.rect(self.screen, BLACK, cb_rect, 2, border_radius=5)
+                if self.settings.get('colorblind_mode'):
+                    pygame.draw.line(self.screen, BLACK, (cb_rect.x, cb_rect.y), (cb_rect.right, cb_rect.bottom), 1)
+                    pygame.draw.line(self.screen, BLACK, (cb_rect.right, cb_rect.y), (cb_rect.x, cb_rect.bottom), 1)
+                # Name inside second row too for clarity
+                label_cb = small_font.render(name, True, BLACK)
+                self.screen.blit(label_cb, (cb_rect.x + (box_w - label_cb.get_width()) // 2, cb_rect.y + (box_h - label_cb.get_height()) // 2))
+            return panel_height
+        except Exception as e:
+            print(f"Palette preview error: {e}")
+            return 0
     
     def handle_slider_mouse_click(self, pos):
         """Handle mouse clicks on sliders"""
@@ -8093,72 +8313,130 @@ class Game:
             instruction_text = instruction_font.render("UP/DOWN to navigate, ENTER to remap key, ESC to return", True, GRAY)
         self.screen.blit(instruction_text, (SCREEN_WIDTH // 2 - instruction_text.get_width() // 2, SCREEN_HEIGHT - 50))
         
+    def create_platform_preview(self, platform_type, width=60, height=16):
+        """Create a small preview image of a platform type for instructions"""
+        surface = pygame.Surface((width, height))
+        brown = self.get_color('BROWN')
+        blue = self.get_color('BLUE')
+        red = self.get_color('RED')
+        orange = self.get_color('ORANGE')
+        light_blue = self.get_color('LIGHT_BLUE')
+        purple = self.get_color('PURPLE')
+        pink = self.get_color('PINK')
+        white = self.get_color('WHITE')
+        black = self.get_color('BLACK')
+        yellow = self.get_color('YELLOW')
+        
+        if platform_type == PlatformType.STATIC:
+            surface.fill(brown)
+        elif platform_type == PlatformType.MOVING:
+            surface.fill(blue)
+        elif platform_type == PlatformType.BREAKABLE:
+            surface.fill(white)
+            pygame.draw.rect(surface, black, (0, 0, width, height), 2)
+        elif platform_type == PlatformType.SPRING:
+            surface.fill(brown)
+            pygame.draw.rect(surface, red, (width//2 - 5, 0, 10, 6))
+        elif platform_type == PlatformType.JETPACK:
+            surface.fill(brown)
+            pygame.draw.rect(surface, orange, (width//2 - 8, 0, 16, 8))
+        elif platform_type == PlatformType.ICE:
+            surface.fill(light_blue)
+            for i in range(0, width, 8):
+                pygame.draw.line(surface, white, (i, 2), (i + 4, 2), 1)
+        elif platform_type == PlatformType.CONVEYOR:
+            surface.fill(brown)
+            for i in range(8, width - 8, 12):
+                pygame.draw.polygon(surface, yellow, [(i, 5), (i + 6, 7), (i, 9)])
+        elif platform_type == PlatformType.PORTAL:
+            surface.fill(purple)
+            center_x, center_y = width // 2, height // 2
+            for radius in range(3, 8, 2):
+                pygame.draw.circle(surface, (200, 100, 200), (center_x, center_y), radius, 1)
+        elif platform_type == PlatformType.DISAPPEARING:
+            surface.fill(pink)
+            for x in range(6, width, 10):
+                for y in range(4, height, 8):
+                    pygame.draw.circle(surface, (255, 150, 150), (x, y), 1)
+        return surface
+    
     def draw_instructions(self):
-        """Draw the instructions screen"""
+        """Draw the instructions screen in two columns"""
         self.screen.fill(self.get_color('CUSTOM_BACKGROUND'))
         
         # Title
-        title_font = pygame.font.Font(None, 54)  # Smaller title font
+        title_font = pygame.font.Font(None, 50)
         title_text = title_font.render("INSTRUCTIONS", True, BLACK)
         self.screen.blit(title_text, (SCREEN_WIDTH // 2 - title_text.get_width() // 2, 30))
         
-        # Instructions text
-        instructions = [
-            "OBJECTIVE:",
-            "Guide The Doodler upward across platforms without falling!",
-            "",
-            "CONTROLS:",
-            "• Arrow Keys or WASD - Move left and right",
-            "• P - Pause/Unpause (Normal mode)",
-            "• ESC - Pause/Unpause (Typing mode) or Return to menu",
-            "• F11 - Toggle fullscreen mode",
-            "",
-            "PLATFORM TYPES:",
-            "• Brown - Static platforms",
-            "• Blue - Moving platforms",
-            "• Gray - Breakable platforms (disappear after use)",
-            "• Light Blue - Ice platforms (slippery, reduced friction)",
-            "• Dark Brown - Conveyor platforms (push you horizontally)",
-            "• Purple - Portal platforms (teleport to paired platform)",
-            "• Pink - Disappearing platforms (vanish after 2-3 seconds)",
-            "• Brown with Red Spring - Higher jump",
-            "• Brown with Orange Jetpack - Super jump",
-            "",
-            "POWERUPS:",
-            "• 🚀 Rocket - Super high boost with trail effect",
-            "• 🧲 Magnet - Attracts you to nearby platforms",
-            "• 🛡️ Shield - Protects from one fall or breakable platform",
-            "• ⏰ Time Slow - Slows typing timer (typing mode only)",
-            "",
-            "TYPING MODE DIFFICULTIES:",
-            "• Easy: 8 seconds, 3 lives - Perfect for beginners",
-            "• Medium: 5 seconds, 2 lives - Balanced challenge", 
-            "• Hard: 3 seconds, 1 life - Quick typing required",
-            "• Extreme: 2 seconds, 0 lives - No room for error!",
-            "",
-            "TYPING GAMEPLAY:",
-            "Type the displayed words correctly to teleport up!",
-            "Lives system gives you second chances (except Extreme).",
-            "",
-            "Press SPACE or ESC to return to menu"
+        # Left column sections: Objective, Controls, Platform Types
+        left_sections = [
+            ("OBJECTIVE:", None),
+            ("Guide the Doodler upward without falling!", None),
+            ("CONTROLS:", None),
+            ("• Arrow Keys / WASD - Move", None),
+            ("• P - Pause (Normal)", None),
+            ("• ESC - Pause (Typing) / Menu", None),
+            ("• F11 - Fullscreen toggle", None),
+            ("PLATFORM TYPES:", None),
+            ("• Brown - Static", PlatformType.STATIC),
+            ("• Blue - Moving", PlatformType.MOVING),
+            ("• Purple - Portal (teleport to pair)", PlatformType.PORTAL),
+            ("• Pink - Disappearing (vanish in 2-3s)", PlatformType.DISAPPEARING),
+            ("• Spring - Higher jump", PlatformType.SPRING),
+            ("• Jetpack - Super jump", PlatformType.JETPACK),
         ]
         
-        instruction_font = pygame.font.Font(None, 28)  # Smaller instruction font
-        start_y = 90
-        for i, line in enumerate(instructions):
-            if line.startswith("•"):
-                color = DARK_GREEN
-                x_offset = 40
-            elif line.endswith(":"):
-                color = BLACK
-                x_offset = 20
-            else:
-                color = BLACK
-                x_offset = 20
-                
-            if line:  # Skip empty lines
-                text = instruction_font.render(line, True, color)
-                self.screen.blit(text, (x_offset, start_y + i * 20))
+        # Right column sections: Powerups, Typing Mode, Gameplay
+        right_sections = [
+            ("POWERUPS:", None),
+            ("• 🚀 Rocket - High boost + trail", None),
+            ("• 🧲 Magnet - Pulls to platforms", None),
+            ("• 🛡️ Shield - One fall protection", None),
+            ("• ⏰ Time Slow - Slows typing timer", None),
+            ("TYPING MODE DIFFICULTIES:", None),
+            ("• Easy: 8s, 3 lives", None),
+            ("• Medium: 5s, 2 lives", None),
+            ("• Hard: 3s, 1 life", None),
+            ("• Extreme: 2s, 0 lives", None),
+            ("TYPING GAMEPLAY:", None),
+            ("Type words correctly to teleport!", None),
+            ("Lives give second chances (not Extreme).", None),
+            ("Press SPACE or ESC for menu", None)
+        ]
+        
+        instruction_font = pygame.font.Font(None, 24)  # Slightly smaller for two columns
+        line_height = 18
+        section_spacing = 6
+        headers = {"OBJECTIVE:", "CONTROLS:", "PLATFORM TYPES:", "POWERUPS:", "TYPING MODE DIFFICULTIES:", "TYPING GAMEPLAY:"}
+        
+        # Column positions
+        col_padding = 30
+        col1_x = col_padding
+        col2_x = SCREEN_WIDTH // 2 + 10
+        start_y = 85
+        
+        # Render helper
+        def render_column(lines, start_x, start_y):
+            y = start_y
+            for text_line, platform_type in lines:
+                is_header = text_line in headers
+                if is_header and y != start_y:
+                    y += section_spacing
+                x_offset = start_x + (0 if is_header else 20 if text_line.startswith("•") else 10)
+                text_surface = instruction_font.render(text_line, True, BLACK)
+                self.screen.blit(text_surface, (x_offset, y))
+                if platform_type is not None:
+                    preview = self.create_platform_preview(platform_type)
+                    preview_x = x_offset + text_surface.get_width() + 8
+                    preview_y = y + (text_surface.get_height() - preview.get_height()) // 2
+                    self.screen.blit(preview, (preview_x, preview_y))
+                y += line_height
+            return y
+        
+        # Render both columns
+        render_column(left_sections, col1_x, start_y)
+        render_column(right_sections, col2_x, start_y)
             
     def draw_statistics(self):
         """Draw the statistics screen with optimized layout to fit on screen"""
@@ -8188,7 +8466,7 @@ class Game:
         
         # Column 1: Overall Stats and Powerups
         # Overall Stats section
-        text = header_font.render("Overall Stats:", True, DARK_GREEN)
+        text = header_font.render("Overall Stats:", True, BLACK)
         self.screen.blit(text, (col1_x, current_y))
         current_y += 24
         
@@ -8212,7 +8490,7 @@ class Game:
         
         # Powerups section (if any collected)
         if any(count > 0 for count in self.statistics.powerups_collected.values()):
-            text = header_font.render("Powerups:", True, DARK_GREEN)
+            text = header_font.render("Powerups:", True, BLACK)
             self.screen.blit(text, (col1_x, current_y))
             current_y += 24
             
@@ -8232,7 +8510,7 @@ class Game:
             typing_accuracy = (self.statistics.typing_stats["successful_typing_challenges"] / 
                              self.statistics.typing_stats["total_typing_challenges"]) * 100
         
-        text = header_font.render("Typing Stats:", True, DARK_GREEN)
+        text = header_font.render("Typing Stats:", True, BLACK)
         self.screen.blit(text, (col2_x, col2_y))
         col2_y += 24
         
@@ -8253,7 +8531,7 @@ class Game:
         col2_y += section_spacing
         
         # Session Stats section
-        text = header_font.render("Session Stats:", True, DARK_GREEN)
+        text = header_font.render("Session Stats:", True, BLACK)
         self.screen.blit(text, (col2_x, col2_y))
         col2_y += 24
         
@@ -8276,7 +8554,7 @@ class Game:
         
         # Achievements section (compact display)
         unlocked_achievements = [name for name, unlocked in self.statistics.achievements.items() if unlocked]
-        text = header_font.render("Achievements:", True, DARK_GREEN)
+        text = header_font.render("Achievements:", True, BLACK)
         self.screen.blit(text, (col2_x, col2_y))
         col2_y += 24
         
@@ -8410,17 +8688,17 @@ class Game:
     def _draw_ui_elements(self):
         """Draw UI elements with hardware acceleration where possible"""
         # Use color pool for text colors
-        black_color = self.color_pool.get_color(0, 0, 0)
+        score_color = self.get_color('SCORE_TEXT')
         
         # Create UI surface for batching if using hardware acceleration
         if self.use_hardware_accel:
             # Use hardware-accelerated text rendering
-            score_text = self.font.render(f"Score: {self.score}", True, black_color)
+            score_text = self.font.render(f"Score: {self.score}", True, score_color)
             optimized_text = self.hardware_accel_manager.convert_surface_optimal(score_text)
             self.screen.blit(optimized_text, (10, 10))
         else:
             # Standard text rendering
-            score_text = self.font.render(f"Score: {self.score}", True, black_color)
+            score_text = self.font.render(f"Score: {self.score}", True, score_color)
             self.screen.blit(score_text, (10, 10))
         
         # Draw game mode info
@@ -9558,7 +9836,7 @@ class Game:
                     # Typing mode game over - trigger game over state
                     if self.game_start_time:
                         duration = time.time() - self.game_start_time
-                        self.statistics.record_game_end(self.score, self.game_mode)
+                        self.statistics.record_game_end(self.score, duration, self.game_mode)
                     
                     # Check for new high score before transitioning to game over
                     self.new_high_score = self.add_high_score(self.score, self.game_mode)
