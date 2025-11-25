@@ -179,3 +179,33 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+ 
+# ------------------------------
+# Project-specific additions
+# ------------------------------
+# Editor workspace (VS Code)
+.vscode/
+
+# OS cruft
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Runtime profiling / performance artifacts
+profile_results/
+*.prof
+*.pstats
+
+# Temporary & backup files
+*.tmp
+*~
+
+# Generated media (optional; comment out if you want to keep in VCS)
+screenshots/
+recordings/
+*.gif
+
+# Optional runtime JSON data (now ignored)
+high_scores.json
+statistics.json
+test_data.json
